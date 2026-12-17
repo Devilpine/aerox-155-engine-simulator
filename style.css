@@ -202,3 +202,7 @@
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{scroll-behavior:auto!important;transition-duration:0s!important}
 }
+
+/* Original Aerox Lab identity; matching app and browser icons. */
+.brandmark{display:block;width:48px;height:48px;flex:0 0 48px;object-fit:contain;background:none;clip-path:none;border-radius:7px}
+@media(max-width:800px){.brandmark{width:42px;height:42px;flex-basis:42px;border-radius:6px}}

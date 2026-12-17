@@ -1,4 +1,4 @@
-# Aerox 155 | Engine & CVT Lab — V8
+# Aerox 155 | Engine & CVT Lab — V9
 
 An interactive educational engine and CVT simulator for a Yamaha Aerox 155 VVA (Gen 2 reference model).
 
@@ -19,6 +19,8 @@ python -m http.server 8000
 Open http://localhost:8000 in a modern browser. Using an HTTP server rather than opening index.html directly is recommended so the tuning advisor's Web Worker can load correctly. Enable sound with the sound toggle; 3D requires WebGL, with 2D fallback available.
 
 ## Features
+
+- Original motorsport-inspired Aerox Lab logo with matching browser favicon and mobile home-screen icons.
 
 - Responsive phone layout with bottom navigation, synchronized hold-to-accelerate and brake controls, compact live gauges and stacked tuning and comparison cards.
 
@@ -49,4 +51,4 @@ Published specifications, retailer listings and owner-reported values are distin
 
 This independent educational project is not affiliated with Yamaha or the aftermarket brands. The repository is public and no open-source license has been selected.
 
-The source is exported from the V8 deployment; hosting-specific ChatGPT configuration is intentionally omitted.
+The source is exported from the V9 deployment; hosting-specific ChatGPT configuration is intentionally omitted.
