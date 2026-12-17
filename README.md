@@ -1,6 +1,10 @@
-# Aerox 155 | Engine & CVT Lab — V7
+# Aerox 155 | Engine & CVT Lab — V8
 
 An interactive educational engine and CVT simulator for a Yamaha Aerox 155 VVA (Gen 2 reference model).
+
+## Open online
+
+[Launch the simulator](https://devilpine.github.io/aerox-155-engine-simulator/) in a desktop or mobile browser.
 
 ## Run locally
 
@@ -15,6 +19,8 @@ python -m http.server 8000
 Open http://localhost:8000 in a modern browser. Using an HTTP server rather than opening index.html directly is recommended so the tuning advisor's Web Worker can load correctly. Enable sound with the sound toggle; 3D requires WebGL, with 2D fallback available.
 
 ## Features
+
+- Responsive phone layout with bottom navigation, synchronized hold-to-accelerate and brake controls, compact live gauges and stacked tuning and comparison cards.
 
 - Interactive four-stroke engine and CVT cutaways, RPM and speed gauges, synthesized RPM-dependent engine sound, and live telemetry.
 - Uniform and balanced hybrid roller configurations; clutch and center spring classes including 1200 RPM.
@@ -41,6 +47,6 @@ Open http://localhost:8000 in a modern browser. Using an HTTP server rather than
 
 Published specifications, retailer listings and owner-reported values are distinguished in the workshop. Unknown geometry uses a reference calibration; spring classes are estimates, not literal RPM increases. Model outputs do not guarantee physical compatibility, actual top speed, safety, fuel economy or dyno performance. Verify actual parts and measurements with a qualified mechanic. Test only in lawful, controlled conditions.
 
-This independent educational project is not affiliated with Yamaha or the aftermarket brands. The repository is private and no open-source license has been selected.
+This independent educational project is not affiliated with Yamaha or the aftermarket brands. The repository is public and no open-source license has been selected.
 
-The source is exported from the V7 deployment; hosting-specific ChatGPT configuration is intentionally omitted.
+The source is exported from the V8 deployment; hosting-specific ChatGPT configuration is intentionally omitted.

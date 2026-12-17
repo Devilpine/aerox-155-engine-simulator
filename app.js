@@ -46,33 +46,67 @@ document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{selected=b.
 $('saveSetup').onclick=()=>{try{localStorage.setItem('aerox-lab-settings',JSON.stringify({...p,_catalog:{selection:catalogSelection,preset:catalogPresetId,dirty:catalogDirty}}));$('saved').textContent='Setup saved on this device.'}catch(e){$('saved').textContent='Browser storage unavailable.'}};
 $('defaults').onclick=()=>{p={...defaults};catalogSelection={...Catalog.baseSelection};catalogPresetId='oem';catalogDirty=false;selected='stock';syncControls();hardwareChanged()};
 const text=(id,value)=>$(id).textContent=value;
-function setInput(id,value){$(id).value=value;text(id+'Out',value+'%')}
-for(const id of ['throttle','brake'])$(id).oninput=()=>text(id+'Out',$(id).value+'%');
-function updateRun(){text('start',running?'Ⅱ Pause engine':s.rpm?'▶ Resume engine':'▶ Start engine');text('engineStatus',running?'ENGINE RUNNING':s.rpm?'PAUSED':'ENGINE OFF');$('engineStatus').classList.toggle('running',running);sound.update(s,+$('throttle').value/100,running);refreshFuel();if(sound.enabled)text('soundStatus',running?'Sound enabled · RPM and load synchronized.':s.rpm?'Sound enabled · paused.':'Sound enabled. Start the engine to listen.')}
+function setInput(id,value){$(id).value=value;text(id+'Out',value+'%');syncMobileDrive()}
+for(const id of ['throttle','brake'])$(id).oninput=()=>{text(id+'Out',$(id).value+'%');syncMobileDrive()};
+function updateRun(){syncMobileDrive();text('start',running?'Ⅱ Pause engine':s.rpm?'▶ Resume engine':'▶ Start engine');text('engineStatus',running?'ENGINE RUNNING':s.rpm?'PAUSED':'ENGINE OFF');$('engineStatus').classList.toggle('running',running);sound.update(s,+$('throttle').value/100,running);refreshFuel();if(sound.enabled)text('soundStatus',running?'Sound enabled · RPM and load synchronized.':s.rpm?'Sound enabled · paused.':'Sound enabled. Start the engine to listen.')}
 function start(){if(!s.drive.valid)return false;if(!s.rpm)s.rpm=1600;running=true;updateRun();return true}
-$('start').onclick=()=>{if(running){running=false;updateRun()}else start()};
-$('reset').onclick=()=>{running=false;s=fresh(p);phase=90;Object.assign(spin,{drive:0,driven:0,bell:0});log=[];lastLog=0;setInput('throttle',0);setInput('brake',0);updateRun();refresh()};
+$('start').onclick=()=>{if(running){releaseMobileDrive();running=false;updateRun()}else start()};
+$('reset').onclick=()=>{releaseMobileDrive();running=false;s=fresh(p);phase=90;Object.assign(spin,{drive:0,driven:0,bell:0});log=[];lastLog=0;setInput('throttle',0);setInput('brake',0);updateRun();refresh()};
 $('full').onclick=()=>{if(start()){setInput('throttle',100);setInput('brake',0)}};
 $('coast').onclick=()=>{setInput('throttle',0);setInput('brake',0)};
-$('step').onclick=()=>{running=false;phase=(phase+30)%720;spin.drive=(spin.drive+Math.PI/6)%(Math.PI*2);spin.driven=(spin.driven+Math.PI/6/Math.max(.5,s.ratio))%(Math.PI*2);updateRun();refresh()};
-document.querySelectorAll('[data-angle]').forEach(b=>b.onclick=()=>{running=false;phase=+b.dataset.angle;updateRun();refresh()});
+$('step').onclick=()=>{releaseMobileDrive();running=false;phase=(phase+30)%720;spin.drive=(spin.drive+Math.PI/6)%(Math.PI*2);spin.driven=(spin.driven+Math.PI/6/Math.max(.5,s.ratio))%(Math.PI*2);updateRun();refresh()};
+document.querySelectorAll('[data-angle]').forEach(b=>b.onclick=()=>{releaseMobileDrive();running=false;phase=+b.dataset.angle;updateRun();refresh()});
 const keysHeld=new Set();document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea')||view!=='sim')return;if(e.key.toLowerCase()==='w'){keysHeld.add('w');start();setInput('throttle',100);setInput('brake',0);e.preventDefault()}if(e.key.toLowerCase()==='s'){keysHeld.add('s');setInput('brake',100);setInput('throttle',0);e.preventDefault()}});
 document.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='w'&&keysHeld.delete('w'))setInput('throttle',0);if(e.key.toLowerCase()==='s'&&keysHeld.delete('s'))setInput('brake',0)});
 window.addEventListener('blur',()=>{if(keysHeld.has('w'))setInput('throttle',0);if(keysHeld.has('s'))setInput('brake',0);keysHeld.clear()});
 $('clearLog').onclick=()=>{log=[];refresh()};
-function openView(next){view=next;document.querySelectorAll('.view').forEach(el=>el.classList.toggle('hidden',el.id!==view));document.querySelectorAll('.nav').forEach(el=>el.classList.toggle('active',el.dataset.view===view));refresh();if(view==='dyno')renderTests();if(view==='drive'){syncCatalog();refreshHardware();drawPulleyDiagram()}if(view==='advisor'){syncAdvisorControls();if(!advisorBusy&&!advisorResult)runAdvisor()}}
+function openView(next){const changed=view!==next;if(changed){releaseMobileDrive();if(expanded)expand(expanded);}view=next;document.body.dataset.activeView=view;document.querySelectorAll('.view').forEach(el=>el.classList.toggle('hidden',el.id!==view));document.querySelectorAll('.nav').forEach(el=>{const active=el.dataset.view===view;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});if(changed&&mobileLayout.matches)window.scrollTo({top:0,behavior:'instant'});refresh();if(view==='dyno')renderTests();if(view==='drive'){syncCatalog();refreshHardware();drawPulleyDiagram()}if(view==='advisor'){syncAdvisorControls();if(!advisorBusy&&!advisorResult)runAdvisor()}}
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>openView(b.dataset.view));
+/* Phone controls: momentary throttle/brake with captured pointers, keyboard support and cancellation. */
+const mobileLayout=matchMedia('(max-width: 800px)'),mobileHeld=new Map();
+function syncMobileDrive(){
+ const activeThrottle=+$('throttle').value,activeBrake=+$('brake').value;
+ const state=running?'Running':s.rpm?'Paused':'Engine off';
+ text('mobileDriveState',state);text('mobileStart',running?'Pause':s.rpm?'Resume':'Start');
+ $('mobileStart').setAttribute('aria-label',running?'Pause simulator engine':s.rpm?'Resume simulator engine':'Start simulator engine');
+ $('mobileGas').classList.toggle('held',activeThrottle>0);$('mobileBrake').classList.toggle('held',activeBrake>0);
+}
+function applyMobileDrive(){
+ const held=[...mobileHeld.values()],braking=held.includes('brake'),accelerating=held.includes('gas');
+ if(braking){setInput('throttle',0);setInput('brake',100)}
+ else if(accelerating&&start()){setInput('brake',0);setInput('throttle',100)}
+ else{setInput('throttle',0);setInput('brake',0)}
+}
+function releaseMobileDrive(){
+ if(!mobileHeld.size)return;mobileHeld.clear();setInput('throttle',0);setInput('brake',0);
+}
+function bindMobileHold(id,kind){
+ const button=$(id),begin=key=>{if(view!=='sim'||button.disabled)return;mobileHeld.set(key,kind);applyMobileDrive();},end=key=>{if(mobileHeld.delete(key))applyMobileDrive()};
+ button.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();button.setPointerCapture(e.pointerId);begin('p'+e.pointerId)});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,e=>end('p'+e.pointerId));
+ button.addEventListener('contextmenu',e=>e.preventDefault());
+ button.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();begin('k'+id)}});
+ button.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();end('k'+id)}});
+ button.addEventListener('blur',()=>end('k'+id));
+}
+bindMobileHold('mobileGas','gas');bindMobileHold('mobileBrake','brake');
+$('mobileStart').onclick=()=>$('start').click();
+window.addEventListener('blur',releaseMobileDrive);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseMobileDrive()});
+mobileLayout.addEventListener('change',releaseMobileDrive);
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>$(b.dataset.jump).scrollIntoView({block:'start',behavior:'smooth'}));
+
 const specs=[['Reference V-belt width','24.1 mm (older GDR155 manual)'],['Reference gear tooth counts','56/16 × 40/13'],['Model baseline','Gen 2 / All New Aerox 155 VVA'],['Architecture','155 cc · single-cylinder · SOHC · 4 valves'],['Bore × stroke','58.0 × 58.7 mm'],['Compression ratio','11.6 : 1'],['Rated torque','13.9 Nm @ 6,500 RPM'],['Rated power','11.3 kW @ 8,000 RPM'],['Wet mass','122 kg (reference version)'],['Rear tire','140/70-14'],['Final reduction','10.769 : 1 (GDR155 reference)'],['CVT ratio range','2.300 – 0.724 (GDR155 reference)'],['Stock roller','13 g (reported)'],['Clutch','Dry centrifugal shoe']];
 $('specs').innerHTML=specs.map(([a,b])=>'<div class="statrow"><span>'+a+'</span><b>'+b+'</b></div>').join('');
 const C={orange:'#ff7c34',blue:'#5bb9f5',gray:'#96a3b5',muted:'#8191a5',stroke:'#344353',text:'#e0e8f4'};
-function canvas(id){let el=$(id),w=el.clientWidth,h=el.clientHeight;if(!w||!h)return null;let d=Math.min(2,window.devicePixelRatio||1);if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}let ctx=el.getContext('2d');ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);return{ctx,w,h}}
+function canvas(id){let el=$(id),w=el.clientWidth,h=el.clientHeight;if(!w||!h)return null;let d=Math.min(mobileLayout.matches?1.5:2,window.devicePixelRatio||1);if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}let ctx=el.getContext('2d');ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);return{ctx,w,h}}
 function line(c,a,b,color,width=1){c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.stroke()}
 function circle(c,x,y,r,fill,stroke,width=1){c.beginPath();c.arc(x,y,r,0,Math.PI*2);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.stroke()}}
 function rect(c,x,y,w,h,r,fill,stroke){c.beginPath();c.roundRect(x,y,w,h,r);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=1;c.stroke()}}
 function label(c,str,x,y,color=C.muted,size=11,align='center'){c.font='600 '+size+'px Segoe UI, sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillStyle=color;c.fillText(str,x,y)}
-function gauge(id,value,max,interval,kind){let z=canvas(id);if(!z)return;let {ctx:c,w,h}=z;let cx=w/2,cy=h*.66,r=Math.min(w*.39,h*.58),a0=Math.PI*.83,a1=Math.PI*2.17;function pt(a,r){return[cx+Math.cos(a)*r,cy+Math.sin(a)*r]}function arc(a,b,rad,col,width){c.beginPath();c.arc(cx,cy,rad,a,b);c.strokeStyle=col;c.lineWidth=width;c.lineCap='round';c.stroke()}
-arc(a0,a1,r,'#2b3543',10);if(kind==='rpm')arc(a0+(a1-a0)*.85,a1,r,'#9c3e37',10);if(value>0)arc(a0,a0+(a1-a0)*clamp(value/max,0,1),r,kind==='rpm'?C.orange:C.blue,10);
-let ticks=max/interval;for(let i=0;i<=ticks;i++){let a=a0+(a1-a0)*i/ticks;line(c,pt(a,r-16),pt(a,r-22),C.gray,1.5);let [x,y]=pt(a,r-34);label(c,kind==='rpm'?String(i*interval/1000)+'k':String(i*interval),x,y,C.muted,10)}
+function gauge(id,value,max,interval,kind){let z=canvas(id);if(!z)return;let {ctx:c,w,h}=z;let cx=w/2,compact=w<190,cy=h*.66,r=Math.min(w*(compact?.42:.39),h*.58),a0=Math.PI*.83,a1=Math.PI*2.17;function pt(a,r){return[cx+Math.cos(a)*r,cy+Math.sin(a)*r]}function arc(a,b,rad,col,width){c.beginPath();c.arc(cx,cy,rad,a,b);c.strokeStyle=col;c.lineWidth=width;c.lineCap='round';c.stroke()}
+const arcWidth=compact?7:10;arc(a0,a1,r,'#2b3543',arcWidth);if(kind==='rpm')arc(a0+(a1-a0)*.85,a1,r,'#9c3e37',arcWidth);if(value>0)arc(a0,a0+(a1-a0)*clamp(value/max,0,1),r,kind==='rpm'?C.orange:C.blue,arcWidth);
+let ticks=max/interval;for(let i=0;i<=ticks;i++){let a=a0+(a1-a0)*i/ticks;line(c,pt(a,r-(compact?10:16)),pt(a,r-(compact?15:22)),C.gray,1.5);if(!compact||i%2===0||i===ticks){let [x,y]=pt(a,r-(compact?23:34));label(c,kind==='rpm'?String(i*interval/1000)+'k':String(i*interval),x,y,C.muted,compact?9:10)}}
 let a=a0+(a1-a0)*clamp(value/max,0,1);let [x,y]=pt(a,r-10);circle(c,x,y,3.6,'#fff')}
 const strokes=[['Intake','Fresh charge enters as the piston moves down.'],['Compression','The piston rises and compresses the trapped charge.'],['Power','Ignition near TDC starts the expansion stroke.'],['Exhaust','The rising piston expels the burned gases.']];
 function eventLift(deg,start,duration){let x=(deg-start+720)%720;return x<=duration?Math.sin(Math.PI*x/duration)**1.45:0}
@@ -125,7 +159,7 @@ function refresh(){
  refreshFuel();
 sound.update(s,+$('throttle').value/100,running);text('fireFrequency',(s.rpm/120).toFixed(1)+' Hz');
 const rpm=Math.round(s.rpm),speed=s.v*3.6;
-text('rpmValue',rpm.toLocaleString('en-US'));text('speedValue',Math.round(speed));
+text('rpmValue',rpm.toLocaleString('en-US'));text('speedValue',Math.round(speed));text('mobileRPM',rpm.toLocaleString('en-US'));text('mobileSpeed',Math.round(speed));
 $('torqueVal').innerHTML=s.torque.toFixed(1)+' <i>Nm</i>';$('powerVal').innerHTML=s.power.toFixed(1)+' <i>kW</i>';text('ratioVal',s.ratio.toFixed(3));text('vvaVal',rpm>=p.vva?'HIGH':'LOW');$('vvaVal').className=rpm>=p.vva?'activevva':'dim';
 text('clutchStatus',s.coupling>.98?'LOCKED':s.coupling>.01?'SLIPPING':'OPEN');text('forceVal',Math.round(s.rollerForce)+' N');text('liveRollerMass',grams(rollerAverage(p))+' avg.');text('couplingVal',Math.round(s.coupling*100)+'%');text('shiftVal',Math.round(s.shift*100)+'%');$('shiftBar').style.width=clamp(s.shift*100,0,100)+'%';const rr=liveRadii();text('liveRadii',rr.primary.toFixed(1)+' / '+rr.secondary.toFixed(1)+' mm');text('liveCamForce',Math.round(s.camForce||0)+' N');text('liveFinalGear',s.drive.gear.toFixed(3));text('wheelVal',s.wheel.toFixed(1)+' Nm');text('loadVal',Math.round(s.load)+' N');text('timeVal',s.t.toFixed(1)+' s');text('distVal',Math.round(s.distance).toLocaleString('en-US')+' m');text('accelVal',s.accel.toFixed(2)+' m/s²');text('peakVal',(s.peak*3.6).toFixed(1)+' km/h');
 if(view==='sim'){gauge('rpmGauge',rpm,12000,2000,'rpm');gauge('speedGauge',speed,160,20,'speed');strokeStatus();renderVisuals();const xMax=Math.max(30,Math.ceil(s.t/10)*10),xMin=Math.max(0,xMax-60);plot('logger',[{color:C.orange,data:log.map(x=>[x.t,x.speed])},{color:C.blue,data:log.map(x=>[x.t,x.rpm/100])}],{xMin,xMax,yMax:Math.max(120,Math.ceil(s.peak*3.6/20)*20)})}
@@ -248,7 +282,7 @@ function refreshHardware(clearPrediction=false){
  for(let k of ['low','high'])$(k).disabled=!!p.geometryMode;
  for(let k of ['gearInput','gearFirst','gearPinion','gearOutput'])$(k).disabled=!p.gearMode;
  $('gear').disabled=!!p.gearMode;
- $('start').disabled=!valid;$('full').disabled=!valid;$('runTest').disabled=!valid;$('hardwareTest').disabled=!valid;$('runAdvisor').disabled=!valid||advisorBusy;
+ $('start').disabled=!valid;$('mobileStart').disabled=!valid;$('mobileGas').disabled=!valid;$('full').disabled=!valid;$('runTest').disabled=!valid;$('hardwareTest').disabled=!valid;$('runAdvisor').disabled=!valid||advisorBusy;
  for(const [id,val] of [['hardwareLow',valid?d.lo.toFixed(3):'—'],['hardwareHigh',valid?d.hi.toFixed(3):'—'],['hardwareGear',d.gear.toFixed(3)],['hardwareLowR',valid?d.lowR.primary.toFixed(1)+' / '+d.lowR.secondary.toFixed(1)+' mm':'No feasible ratio'],['hardwareHighR',valid?d.highR.primary.toFixed(1)+' / '+d.highR.secondary.toFixed(1)+' mm':'No feasible ratio'],['hardwareGearTeeth',p.gearMode?p.gearFirst+'/'+p.gearInput+' × '+p.gearOutput+'/'+p.gearPinion:'Measured reduction'],['gearFormula',p.gearMode?p.gearFirst+' ÷ '+p.gearInput+' × '+p.gearOutput+' ÷ '+p.gearPinion+' = '+d.gear.toFixed(3):'Measured reduction = '+d.gear.toFixed(3)]])text(id,val);
  const kin=speedCeiling(p,d),power=maxPowerSpeed(p,d);text('hardwareCeiling',kin===null?'—':kin.toFixed(1)+' km/h');text('hardwarePowerCeiling',power===null?'—':power.toFixed(1)+' km/h');
  const alert=$('hardwareStatus');alert.className='hardware-status'+(!valid?' error':d.warnings.length?' warn':'');
@@ -319,5 +353,5 @@ function initCatalog(){
 initCatalog();refreshHardware();
 syncAdvisorControls();
 let accum=0,renderTime=0;
-function frame(now){let dt=Math.min(.1,(now-last)/1000);last=now;if(running){accum+=dt;while(accum>=.01){step(s,p,+$('throttle').value/100,+$('brake').value/100,.01);const slow=+$('slow').value,da=s.rpm*Math.PI/30*.01*slow;phase=(phase+da*180/Math.PI)%720;spin.drive=(spin.drive+da)%(Math.PI*2);spin.driven=(spin.driven+da*(1-s.drive.slip)/Math.max(.45,s.ratio))%(Math.PI*2);spin.bell=(spin.bell+s.v/p.radius*s.drive.gear*.01*slow)%(Math.PI*2);accum-=.01}if(s.t-lastLog>=.2){log.push({t:s.t,speed:s.v*3.6,rpm:s.rpm});lastLog=s.t;if(log.length>1500)log.shift()}}if(now-renderTime>33&&(running||renderTime===0)){refresh();renderTime=now}requestAnimationFrame(frame)}
+function frame(now){let dt=Math.min(.1,(now-last)/1000);last=now;if(running){accum+=dt;while(accum>=.01){step(s,p,+$('throttle').value/100,+$('brake').value/100,.01);const slow=+$('slow').value,da=s.rpm*Math.PI/30*.01*slow;phase=(phase+da*180/Math.PI)%720;spin.drive=(spin.drive+da)%(Math.PI*2);spin.driven=(spin.driven+da*(1-s.drive.slip)/Math.max(.45,s.ratio))%(Math.PI*2);spin.bell=(spin.bell+s.v/p.radius*s.drive.gear*.01*slow)%(Math.PI*2);accum-=.01}if(s.t-lastLog>=.2){log.push({t:s.t,speed:s.v*3.6,rpm:s.rpm});lastLog=s.t;if(log.length>1500)log.shift()}}if(now-renderTime>(mobileLayout.matches?45:33)&&(running||renderTime===0)){refresh();renderTime=now}requestAnimationFrame(frame)}
 window.addEventListener('resize',()=>{refresh();renderTests()});invalidateTest();updateRun();refresh();requestAnimationFrame(frame);
